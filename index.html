@@ -7,9 +7,11 @@
 
     <title>YAKINIKU AI</title>
 
-    <link rel="manifest" href="./manifest.json">
-    <link rel="apple-touch-icon" href="./icon-192.png">
+    <link rel="manifest" href="/yakiniku-ai/manifest.json">
+    <link rel="apple-touch-icon" href="/yakiniku-ai/icon-192.png">
+
     <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
 
     <style>
         * { box-sizing: border-box; }
@@ -163,17 +165,17 @@
 </div>
 
 <!-- ローカルのONNX Runtime Web -->
-<script src="./ort/ort.min.js"></script>
+
+<script src="/yakiniku-ai/ort/ort.min.js"></script>
 
 <script>
 
 // ==================================
 // AIモデルの設定
 // ==================================
-
 ort.env.wasm.wasmPaths = {
-    mjs: "./ort/ort-wasm-simd-threaded.mjs",
-    wasm: "./ort/ort-wasm-simd-threaded.wasm"
+    mjs: "/yakiniku-ai/ort/ort-wasm-simd-threaded.mjs",
+    wasm: "/yakiniku-ai/ort/ort-wasm-simd-threaded.wasm"
 };
 
 ort.env.wasm.numThreads = 1;
@@ -203,7 +205,7 @@ async function loadModel() {
         statusText.textContent = "AIモデルを読み込んでいます...";
 
         session = await ort.InferenceSession.create(
-            "./yakiniku_model.onnx",
+            "/yakiniku-ai/yakiniku_model.onnx",
             {
                 executionProviders: ["wasm"]
             }
