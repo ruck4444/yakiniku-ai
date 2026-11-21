@@ -1,0 +1,460 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>YAKINIKU AI</title>
+
+    <link rel="manifest" href="/static/manifest.json">
+    <link rel="apple-touch-icon" href="/static/icon-192.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+
+    <style>
+        * { box-sizing: border-box; }
+
+        body {
+            font-family: sans-serif;
+            background: #f5f5f5;
+            margin: 0;
+            padding: 20px;
+            color: #222;
+        }
+
+        .container {
+            max-width: 500px;
+            margin: 0 auto;
+            background: white;
+            padding: 25px;
+            border-radius: 18px;
+            box-shadow: 0 3px 15px rgba(0,0,0,0.08);
+        }
+
+        h1 { text-align: center; margin-bottom: 5px; }
+
+        .subtitle {
+            text-align: center;
+            color: #777;
+            margin-bottom: 25px;
+        }
+
+        .preview {
+            width: 100%;
+            min-height: 180px;
+            max-height: 350px;
+            object-fit: contain;
+            background: #eee;
+            border-radius: 12px;
+            display: none;
+            margin-bottom: 20px;
+        }
+
+        input[type="file"] {
+            width: 100%;
+            margin: 15px 0;
+        }
+
+        button {
+            width: 100%;
+            padding: 15px;
+            border: none;
+            border-radius: 10px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+
+        .predict-button {
+            background: #2563eb;
+            color: white;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        #status {
+            text-align: center;
+            margin-top: 15px;
+            color: #666;
+        }
+
+        #result {
+            display: none;
+            margin-top: 25px;
+            padding: 20px;
+            background: #f5f7ff;
+            border-radius: 12px;
+        }
+
+        .prediction {
+            font-size: 23px;
+            font-weight: bold;
+            text-align: center;
+            margin: 15px 0;
+            color: #2563eb;
+        }
+
+        .score { margin-top: 15px; }
+
+        .score-label {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 5px;
+        }
+
+        .bar {
+            height: 12px;
+            background: #ddd;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        .bar-fill {
+            height: 100%;
+            background: #2563eb;
+            width: 0%;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>YAKINIKU AI</h1>
+    <p class="subtitle">AIによる焼き加減判定</p>
+
+    <input
+        type="file"
+        id="imageInput"
+        accept="image/*"
+        capture="environment"
+    >
+
+    <img id="preview" class="preview" alt="選択した画像">
+
+    <button
+        class="predict-button"
+        id="predictButton"
+        onclick="predictImage()"
+        disabled
+    >
+        焼き加減を判定する
+    </button>
+
+    <p id="status">AIモデルを読み込んでいます...</p>
+
+    <div id="result">
+
+        <h2 style="text-align:center;">判定結果</h2>
+
+        <div class="prediction" id="prediction"></div>
+
+        <h3>各クラスの出力</h3>
+
+        <div id="scores"></div>
+
+    </div>
+
+</div>
+
+<!-- ローカルのONNX Runtime Web -->
+<script src="/static/ort/ort.min.js"></script>
+
+<script>
+
+// ==================================
+// AIモデルの設定
+// ==================================
+
+ort.env.wasm.wasmPaths = {
+    mjs: "/static/ort/ort-wasm-simd-threaded.mjs",
+    wasm: "/static/ort/ort-wasm-simd-threaded.wasm"
+};
+
+ort.env.wasm.numThreads = 1;
+
+let session = null;
+
+const classNames = [
+    "1_焼く前",
+    "2_焼き途中",
+    "3_焼いた後"
+];
+
+const MEAN = [
+    117.3345,
+    90.1858,
+    71.5230
+];
+
+// ==================================
+// AIモデルの読み込み
+// ==================================
+
+async function loadModel() {
+
+    try {
+
+        statusText.textContent = "AIモデルを読み込んでいます...";
+
+        session = await ort.InferenceSession.create(
+            "/static/yakiniku_model.onnx",
+            {
+                executionProviders: ["wasm"]
+            }
+        );
+
+        console.log("AIモデルの読み込み成功");
+
+        statusText.textContent = "AIモデルの準備が完了しました";
+
+        updateButtonState();
+
+    } catch (error) {
+
+        console.error("モデル読み込みエラー:", error);
+
+        statusText.textContent =
+            "AIモデルの読み込みに失敗しました";
+
+    }
+}
+
+// ==================================
+// 画像をAIモデルに入力して判定
+// ==================================
+
+async function predictOffline(imageFile) {
+
+    if (!session) {
+        throw new Error("AIモデルが読み込まれていません");
+    }
+
+    const image = new Image();
+    const imageURL = URL.createObjectURL(imageFile);
+
+    try {
+
+        image.src = imageURL;
+
+        await new Promise((resolve, reject) => {
+            image.onload = resolve;
+            image.onerror = reject;
+        });
+
+        const canvas = document.createElement("canvas");
+        canvas.width = 224;
+        canvas.height = 224;
+
+        const ctx = canvas.getContext("2d");
+
+        ctx.drawImage(image, 0, 0, 224, 224);
+
+        const imageData = ctx.getImageData(
+            0, 0, 224, 224
+        );
+
+        const pixels = imageData.data;
+
+        const input = new Float32Array(
+            3 * 224 * 224
+        );
+
+        for (let y = 0; y < 224; y++) {
+
+            for (let x = 0; x < 224; x++) {
+
+                const pixelIndex = (y * 224 + x) * 4;
+                const index = y * 224 + x;
+
+                input[index] =
+                    pixels[pixelIndex] - MEAN[0];
+
+                input[224 * 224 + index] =
+                    pixels[pixelIndex + 1] - MEAN[1];
+
+                input[2 * 224 * 224 + index] =
+                    pixels[pixelIndex + 2] - MEAN[2];
+
+            }
+        }
+
+        const tensor = new ort.Tensor(
+            "float32",
+            input,
+            [1, 3, 224, 224]
+        );
+
+        const results = await session.run({
+            data: tensor
+        });
+
+        const scores = Array.from(results.prob.data);
+
+        const maxIndex = scores.indexOf(
+            Math.max(...scores)
+        );
+
+        return {
+            prediction: classNames[maxIndex],
+            scores: scores
+        };
+
+    } finally {
+
+        URL.revokeObjectURL(imageURL);
+
+    }
+}
+
+// ==================================
+// HTML要素
+// ==================================
+
+const imageInput =
+    document.getElementById("imageInput");
+
+const preview =
+    document.getElementById("preview");
+
+const predictButton =
+    document.getElementById("predictButton");
+
+const statusText =
+    document.getElementById("status");
+
+let selectedFile = null;
+
+// ==================================
+// ボタンの有効・無効
+// ==================================
+
+function updateButtonState() {
+
+    predictButton.disabled =
+        !session || !selectedFile;
+
+}
+
+// ==================================
+// 画像選択・プレビュー
+// ==================================
+
+imageInput.addEventListener("change", function() {
+
+    selectedFile = this.files[0];
+
+    if (!selectedFile) {
+        return;
+    }
+
+    preview.src = URL.createObjectURL(selectedFile);
+    preview.style.display = "block";
+
+    document.getElementById("result").style.display =
+        "none";
+
+    statusText.textContent = "画像を選択しました";
+
+    updateButtonState();
+
+});
+
+// ==================================
+// AIによる画像分類
+// ==================================
+
+async function predictImage() {
+
+    if (!selectedFile || !session) {
+        return;
+    }
+
+    predictButton.disabled = true;
+
+    statusText.textContent = "AIが判定しています...";
+
+    try {
+
+        // iPhone内でAI推論
+        const data = await predictOffline(selectedFile);
+
+        document.getElementById("prediction").textContent =
+            data.prediction;
+
+        const scoresArea =
+            document.getElementById("scores");
+
+        scoresArea.innerHTML = "";
+
+        for (let i = 0; i < classNames.length; i++) {
+
+            const percentage = data.scores[i] * 100;
+
+            const item = document.createElement("div");
+            item.className = "score";
+
+            const label = document.createElement("div");
+            label.className = "score-label";
+
+            const name = document.createElement("span");
+            name.textContent = classNames[i];
+
+            const value = document.createElement("span");
+            value.textContent =
+                percentage.toFixed(2) + "%";
+
+            label.appendChild(name);
+            label.appendChild(value);
+
+            const bar = document.createElement("div");
+            bar.className = "bar";
+
+            const fill = document.createElement("div");
+            fill.className = "bar-fill";
+            fill.style.width =
+                Math.max(0, Math.min(100, percentage)) + "%";
+
+            bar.appendChild(fill);
+
+            item.appendChild(label);
+            item.appendChild(bar);
+
+            scoresArea.appendChild(item);
+
+        }
+
+        document.getElementById("result").style.display =
+            "block";
+
+        statusText.textContent = "判定が完了しました";
+
+    } catch (error) {
+
+        console.error("判定エラー:", error);
+
+        statusText.textContent =
+            "判定に失敗しました。エラーを確認してください。";
+
+    } finally {
+
+        updateButtonState();
+
+    }
+}
+
+// ==================================
+// 起動時にAIモデルを読み込む
+// ==================================
+
+loadModel();
+
+</script>
+
+</body>
+</html>
