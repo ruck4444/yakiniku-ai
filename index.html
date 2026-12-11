@@ -220,6 +220,39 @@ button {
     font-size: 19px;
   }
 }
+/* 選択した写真の表示 */
+#photoPreview {
+  display: none;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 判定結果の見出しと判定名を同じ行に配置 */
+.result-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.result-heading {
+  margin: 0;
+  font-size: 13px;
+  color: #555;
+  white-space: nowrap;
+}
+
+.prediction {
+  font-size: 20px;
+  font-weight: bold;
+  text-align: center;
+  margin: 0;
+  color: #087d3c;
+  overflow-wrap: anywhere;
+}
 </style>
 </head>
 
@@ -230,6 +263,7 @@ button {
 
   <div class="video-frame">
     <video id="cameraVideo" autoplay playsinline muted></video>
+    <img id="photoPreview" alt="選択した写真">
     <div id="cameraPlaceholder">カメラを起動しています...</div>
     <div id="guideFrame" aria-hidden="true"></div>
     <div id="guideLabel">判定したい肉を緑の枠内に合わせてください</div>
@@ -249,11 +283,13 @@ button {
 
   <p id="status">AIモデルを読み込んでいます...</p>
 
-  <div id="result">
+<div id="result">
+  <div class="result-title-row">
     <p class="result-heading" id="resultHeading">現在の判定結果</p>
     <div class="prediction" id="prediction">判定待ち</div>
-    <div id="scores" class="score-cards"></div>
   </div>
+  <div id="scores" class="score-cards"></div>
+</div>
 
   <p class="note">※判定は肉の見た目に基づく参考情報です。<br>食品の安全性や中心温度を保証するものではありません。</p>
 </div>
@@ -269,6 +305,8 @@ const photoButton = document.getElementById("photoButton");
 const returnButton = document.getElementById("returnButton");
 const photoInput = document.getElementById("photoInput");
 const video = document.getElementById("cameraVideo");
+const photoPreview = document.getElementById("photoPreview");
+let photoPreviewUrl = null;
 const placeholder = document.getElementById("cameraPlaceholder");
 const videoFrame = document.querySelector(".video-frame");
 const guideFrame = document.getElementById("guideFrame");
@@ -409,7 +447,7 @@ async function predictVideoFrame() {
 
 function renderScores(scores) {
   const maxIndex = scores.indexOf(Math.max(...scores));
-  predictionText.textContent = classNames[maxIndex];
+  predictionText.textContent = classNames[maxIndex].replace(/^\d+_/, "");
   scoresArea.innerHTML = "";
 
   classNames.forEach((className, i) => {
@@ -528,7 +566,16 @@ async function predictSelectedPhoto(file) {
   isPhotoResult = true;
   photoButton.disabled = true;
   statusText.textContent = "選択した写真を判定しています...";
+  // 選択した写真をカメラ映像部分に表示
+  if (photoPreviewUrl) {
+    URL.revokeObjectURL(photoPreviewUrl);
+  }
 
+  photoPreviewUrl = URL.createObjectURL(file);
+  photoPreview.src = photoPreviewUrl;
+
+  video.style.display = "none";
+  photoPreview.style.display = "block";
   try {
     const imageBitmap = await createImageBitmap(file);
     const input = imageToInput(imageBitmap, imageBitmap.width, imageBitmap.height);
@@ -541,12 +588,19 @@ async function predictSelectedPhoto(file) {
     renderScores(scores);
     resultArea.style.display = "block";
     returnButton.style.display = "block";
-    statusText.textContent = "写真の判定が完了しました。下のボタンからリアルタイム判定に戻れます。";
+    statusText.textContent = "写真の判定が完了しました。";
   } catch (error) {
     console.error("写真判定エラー:", error);
     statusText.textContent = "写真を判定できませんでした。別の画像を選択してください。";
     isPhotoResult = false;
     returnButton.style.display = "none";
+    video.style.display = "block";
+    photoPreview.style.display = "none";
+
+    if (photoPreviewUrl) {
+      URL.revokeObjectURL(photoPreviewUrl);
+      photoPreviewUrl = null;
+    }
   } finally {
     photoButton.disabled = false;
     photoInput.value = "";
@@ -557,6 +611,15 @@ photoButton.addEventListener("click", () => photoInput.click());
 returnButton.addEventListener("click", () => {
   isPhotoResult = false;
   recentScores = [];
+
+  // カメラ映像に戻す
+  photoPreview.style.display = "none";
+  video.style.display = "block";
+
+  if (photoPreviewUrl) {
+    URL.revokeObjectURL(photoPreviewUrl);
+    photoPreviewUrl = null;
+  }
 
   returnButton.style.display = "none";
 
