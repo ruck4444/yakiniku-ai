@@ -155,6 +155,71 @@ button {
     margin-top: 3px;
   }
 }
+/* 判定結果カード */
+.score-cards {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  margin-top: 8px;
+}
+
+.score-card {
+  flex: var(--weight) 1 0%;
+  min-width: 80px;
+  height: 75px;
+  padding: 6px 3px;
+  border-radius: 10px;
+  background: #e9edf5;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  overflow: hidden;
+  transition: background .2s ease;
+}
+
+.score-card.best {
+  background: #d9fbe5;
+  color: #087d3c;
+  outline: 2px solid #86efac;
+}
+
+.score-card-name {
+  font-size: 12px;
+  font-weight: bold;
+  white-space: nowrap;
+}
+
+.score-card-value {
+  font-size: 21px;
+  font-weight: bold;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.score-card.best .score-card-value {
+  font-size: 24px;
+}
+
+@media (max-width: 360px) {
+  .score-cards {
+    gap: 5px;
+  }
+
+  .score-card {
+    min-width: 80px;
+  }
+
+  .score-card-name {
+    font-size: 11px;
+  }
+
+  .score-card-value {
+    font-size: 19px;
+  }
+}
 </style>
 </head>
 
@@ -187,8 +252,7 @@ button {
   <div id="result">
     <p class="result-heading" id="resultHeading">現在の判定結果</p>
     <div class="prediction" id="prediction">判定待ち</div>
-    <h3 style="font-size:16px;margin-bottom:8px">各クラスの確率</h3>
-    <div id="scores"></div>
+    <div id="scores" class="score-cards"></div>
   </div>
 
   <p class="note">※判定は肉の見た目に基づく参考情報です。<br>食品の安全性や中心温度を保証するものではありません。</p>
@@ -348,28 +412,31 @@ function renderScores(scores) {
   predictionText.textContent = classNames[maxIndex];
   scoresArea.innerHTML = "";
 
-  for (let i = 0; i < classNames.length; i++) {
-    const pct = scores[i] * 100;
-    const item = document.createElement("div");
-    item.className = "score";
+  classNames.forEach((className, i) => {
+    const pct = Math.max(0, scores[i] * 100);
 
-    const label = document.createElement("div");
-    label.className = "score-label";
-    const name = document.createElement("span");
-    name.textContent = classNames[i];
-    const value = document.createElement("span");
+    const card = document.createElement("div");
+    card.className = "score-card";
+
+    // 確率に応じてカードの幅を配分
+    card.style.setProperty("--weight", Math.max(0.01, pct));
+
+    // 最も確率が高いカードを強調
+    if (i === maxIndex) {
+      card.classList.add("best");
+    }
+
+    const name = document.createElement("div");
+    name.className = "score-card-name";
+    name.textContent = className.replace(/^\d+_/, "");
+
+    const value = document.createElement("div");
+    value.className = "score-card-value";
     value.textContent = pct.toFixed(1) + "%";
-    label.append(name, value);
 
-    const bar = document.createElement("div");
-    bar.className = "bar";
-    const fill = document.createElement("div");
-    fill.className = "bar-fill";
-    fill.style.width = Math.max(0, Math.min(100, pct)) + "%";
-    bar.appendChild(fill);
-    item.append(label, bar);
-    scoresArea.appendChild(item);
-  }
+    card.append(name, value);
+    scoresArea.appendChild(card);
+  });
 }
 
 function displayLiveScores(scores) {
@@ -474,7 +541,7 @@ async function predictSelectedPhoto(file) {
     renderScores(scores);
     resultArea.style.display = "block";
     returnButton.style.display = "block";
-    statusText.textContent = "写真の判定が完了しました。リアルタイム判定を再開するには、写真を選び直すかページを再読み込みしてください。";
+    statusText.textContent = "写真の判定が完了しました。下のボタンからリアルタイム判定に戻れます。";
   } catch (error) {
     console.error("写真判定エラー:", error);
     statusText.textContent = "写真を判定できませんでした。別の画像を選択してください。";
