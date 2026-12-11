@@ -5,10 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>YAKINIKU AI</title>
 
-<!-- GitHub Pagesのプロジェクトサイトに対応する相対パス -->
 <link rel="manifest" href="./manifest.json">
 <link rel="apple-touch-icon" href="./icon-192.png">
-
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 
@@ -24,14 +22,14 @@ h1{text-align:center;margin:0 0 5px}
 #guideFrame{display:none;position:absolute;left:12%;top:16%;width:76%;height:68%;border:2px solid #42e58b;border-radius:12px;box-shadow:0 0 0 999px rgba(0,0,0,.22);pointer-events:none}
 #guideLabel{display:none;position:absolute;left:0;right:0;bottom:5%;text-align:center;color:#fff;font-size:13px;font-weight:bold;text-shadow:0 1px 4px #000;pointer-events:none}
 .button-row{display:flex;gap:10px;margin-top:14px}
-button{flex:1;padding:14px 10px;border:0;border-radius:10px;font-size:15px;font-weight:bold;cursor:pointer}
+button{width:100%;padding:14px 10px;border:0;border-radius:10px;font-size:15px;font-weight:bold;cursor:pointer;background:#2563eb;color:#fff}
 button:disabled{opacity:.45;cursor:not-allowed}
-#startButton{background:#2563eb;color:#fff}
-#stopButton{background:#e5e7eb;color:#222}
+#photoButton{background:#374151}
+#photoInput{display:none}
 #status{text-align:center;margin:14px 0 0;color:#666;font-size:14px;min-height:20px;overflow-wrap:anywhere}
 #result{display:none;margin-top:20px;padding:18px;background:#f5f7ff;border-radius:12px}
 .result-heading{text-align:center;margin:0 0 8px;font-size:16px;color:#555}
-.prediction{font-size:26px;font-weight:bold;text-align:center;margin:8px 0 20px;color:#2563eb}
+.prediction{font-size:26px;font-weight:bold;text-align:center;margin:8px 0 20px;color:#2563eb;overflow-wrap:anywhere}
 .score{margin-top:15px}
 .score-label{display:flex;justify-content:space-between;margin-bottom:5px;font-size:14px}
 .bar{height:12px;background:#ddd;border-radius:10px;overflow:hidden}
@@ -47,20 +45,20 @@ button:disabled{opacity:.45;cursor:not-allowed}
 
   <div class="video-frame">
     <video id="cameraVideo" autoplay playsinline muted></video>
-    <div id="cameraPlaceholder">カメラは停止中です<br>「カメラを起動」を押してください</div>
+    <div id="cameraPlaceholder">カメラを起動しています...</div>
     <div id="guideFrame" aria-hidden="true"></div>
     <div id="guideLabel">判定したい肉を緑の枠内に合わせてください</div>
   </div>
 
   <div class="button-row">
-    <button id="startButton" disabled>カメラを起動</button>
-    <button id="stopButton" disabled>カメラを停止</button>
+    <button id="photoButton" type="button" disabled>写真フォルダから判定</button>
+    <input id="photoInput" type="file" accept="image/*">
   </div>
 
   <p id="status">AIモデルを読み込んでいます...</p>
 
   <div id="result">
-    <p class="result-heading">現在の判定結果</p>
+    <p class="result-heading" id="resultHeading">現在の判定結果</p>
     <div class="prediction" id="prediction">判定待ち</div>
     <h3 style="font-size:16px;margin-bottom:8px">各クラスの確率</h3>
     <div id="scores"></div>
@@ -69,7 +67,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
   <p class="note">※判定は肉の見た目に基づく参考情報です。<br>食品の安全性や中心温度を保証するものではありません。</p>
 </div>
 
-<!-- GitHub上の配置: index.html と同じ階層に ort フォルダ -->
 <script src="./ort/ort.min.js"
         onerror="document.getElementById('status').textContent='ONNX Runtimeを読み込めません。ort/ort.min.js の配置を確認してください。';"></script>
 
@@ -77,14 +74,15 @@ button:disabled{opacity:.45;cursor:not-allowed}
 "use strict";
 
 const statusText = document.getElementById("status");
-const startButton = document.getElementById("startButton");
-const stopButton = document.getElementById("stopButton");
+const photoButton = document.getElementById("photoButton");
+const photoInput = document.getElementById("photoInput");
 const video = document.getElementById("cameraVideo");
 const placeholder = document.getElementById("cameraPlaceholder");
 const videoFrame = document.querySelector(".video-frame");
 const guideFrame = document.getElementById("guideFrame");
 const guideLabel = document.getElementById("guideLabel");
 const resultArea = document.getElementById("result");
+const resultHeading = document.getElementById("resultHeading");
 const predictionText = document.getElementById("prediction");
 const scoresArea = document.getElementById("scores");
 
@@ -95,50 +93,84 @@ let session = null;
 let cameraStream = null;
 let isRunning = false;
 let isPredicting = false;
+let isPhotoResult = false;
 let recentScores = [];
 let loopTimer = null;
 
 function showLoadError(message, error) {
   console.error(message, error || "");
   statusText.textContent = message;
-  startButton.disabled = true;
+  photoButton.disabled = true;
 }
 
 async function loadModel() {
   try {
     statusText.textContent = "AIモデルを読み込んでいます...";
 
-    // ONNX Runtime WebのローカルWASMファイルを指定
     ort.env.wasm.wasmPaths = {
       mjs: "./ort/ort-wasm-simd-threaded.mjs",
       wasm: "./ort/ort-wasm-simd-threaded.wasm"
     };
     ort.env.wasm.numThreads = 1;
 
-    // index.html と同じ階層にあるモデルを読み込む
     session = await ort.InferenceSession.create(
       "./yakiniku_model.onnx",
       { executionProviders: ["wasm"] }
     );
 
-    statusText.textContent = "準備完了。カメラを起動してください。";
-    startButton.disabled = false;
+    photoButton.disabled = false;
+    statusText.textContent = "AIモデルの準備完了。カメラを起動しています...";
+    await startCamera();
   } catch (error) {
     showLoadError("AIモデルの読み込みに失敗しました。ファイル配置と通信状況を確認してください。", error);
   }
 }
 
-async function predictVideoFrame() {
-  if (!session || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-    return null;
+// 画像を中央でガイド枠と同じ縦横比に切り出し、224×224に変換
+function imageToInput(source, sourceWidth, sourceHeight) {
+  const targetRatio = 76 / 68;
+  const sourceRatio = sourceWidth / sourceHeight;
+
+  let sx = 0, sy = 0, sw = sourceWidth, sh = sourceHeight;
+
+  if (sourceRatio > targetRatio) {
+    sw = sourceHeight * targetRatio;
+    sx = (sourceWidth - sw) / 2;
+  } else {
+    sh = sourceWidth / targetRatio;
+    sy = (sourceHeight - sh) / 2;
   }
 
   const canvas = document.createElement("canvas");
   canvas.width = 224;
   canvas.height = 224;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, 224, 224);
 
-  // 画面上の緑色の枠に対応する範囲をカメラ映像から切り出す
+  const pixels = ctx.getImageData(0, 0, 224, 224).data;
+  const input = new Float32Array(3 * 224 * 224);
+
+  for (let y = 0; y < 224; y++) {
+    for (let x = 0; x < 224; x++) {
+      const p = (y * 224 + x) * 4;
+      const i = y * 224 + x;
+      input[i] = pixels[p] - MEAN[0];
+      input[224 * 224 + i] = pixels[p + 1] - MEAN[1];
+      input[2 * 224 * 224 + i] = pixels[p + 2] - MEAN[2];
+    }
+  }
+  return input;
+}
+
+async function runPrediction(input) {
+  const tensor = new ort.Tensor("float32", input, [1, 3, 224, 224]);
+  const outputs = await session.run({ data: tensor });
+  return Array.from(outputs.prob.data);
+}
+
+async function predictVideoFrame() {
+  if (!session || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return null;
+
   const frameRect = videoFrame.getBoundingClientRect();
   const guideRect = guideFrame.getBoundingClientRect();
 
@@ -157,35 +189,62 @@ async function predictVideoFrame() {
   let sw = guideRect.width / scale;
   let sh = guideRect.height / scale;
 
-  // 元映像の範囲外にはみ出さないように補正
   sx = Math.max(0, Math.min(video.videoWidth - 1, sx));
   sy = Math.max(0, Math.min(video.videoHeight - 1, sy));
   sw = Math.max(1, Math.min(sw, video.videoWidth - sx));
   sh = Math.max(1, Math.min(sh, video.videoHeight - sy));
 
+  const canvas = document.createElement("canvas");
+  canvas.width = 224;
+  canvas.height = 224;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
   ctx.drawImage(video, sx, sy, sw, sh, 0, 0, 224, 224);
 
   const pixels = ctx.getImageData(0, 0, 224, 224).data;
   const input = new Float32Array(3 * 224 * 224);
 
-  // MATLABのzerocenter平均値を引き、NCHW形式に変換
   for (let y = 0; y < 224; y++) {
     for (let x = 0; x < 224; x++) {
       const p = (y * 224 + x) * 4;
       const i = y * 224 + x;
-
       input[i] = pixels[p] - MEAN[0];
       input[224 * 224 + i] = pixels[p + 1] - MEAN[1];
       input[2 * 224 * 224 + i] = pixels[p + 2] - MEAN[2];
     }
   }
-
-  const tensor = new ort.Tensor("float32", input, [1, 3, 224, 224]);
-  const outputs = await session.run({ data: tensor });
-  return Array.from(outputs.prob.data);
+  return runPrediction(input);
 }
 
-function displayScores(scores) {
+function renderScores(scores) {
+  const maxIndex = scores.indexOf(Math.max(...scores));
+  predictionText.textContent = classNames[maxIndex];
+  scoresArea.innerHTML = "";
+
+  for (let i = 0; i < classNames.length; i++) {
+    const pct = scores[i] * 100;
+    const item = document.createElement("div");
+    item.className = "score";
+
+    const label = document.createElement("div");
+    label.className = "score-label";
+    const name = document.createElement("span");
+    name.textContent = classNames[i];
+    const value = document.createElement("span");
+    value.textContent = pct.toFixed(1) + "%";
+    label.append(name, value);
+
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    const fill = document.createElement("div");
+    fill.className = "bar-fill";
+    fill.style.width = Math.max(0, Math.min(100, pct)) + "%";
+    bar.appendChild(fill);
+    item.append(label, bar);
+    scoresArea.appendChild(item);
+  }
+}
+
+function displayLiveScores(scores) {
   recentScores.push(scores);
   if (recentScores.length > 3) recentScores.shift();
 
@@ -193,53 +252,21 @@ function displayScores(scores) {
     recentScores.reduce((sum, row) => sum + row[i], 0) / recentScores.length
   );
 
-  const maxIndex = averaged.indexOf(Math.max(...averaged));
-  predictionText.textContent = classNames[maxIndex];
-  scoresArea.innerHTML = "";
-
-  for (let i = 0; i < classNames.length; i++) {
-    const pct = averaged[i] * 100;
-
-    const item = document.createElement("div");
-    item.className = "score";
-
-    const label = document.createElement("div");
-    label.className = "score-label";
-
-    const name = document.createElement("span");
-    name.textContent = classNames[i];
-
-    const value = document.createElement("span");
-    value.textContent = pct.toFixed(1) + "%";
-
-    label.append(name, value);
-
-    const bar = document.createElement("div");
-    bar.className = "bar";
-
-    const fill = document.createElement("div");
-    fill.className = "bar-fill";
-    fill.style.width = Math.max(0, Math.min(100, pct)) + "%";
-
-    bar.appendChild(fill);
-    item.append(label, bar);
-    scoresArea.appendChild(item);
-  }
-
+  resultHeading.textContent = "現在の判定結果";
+  renderScores(averaged);
   resultArea.style.display = "block";
 }
 
 async function predictionLoop() {
   if (!isRunning) return;
 
-  if (!isPredicting && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+  if (!isPredicting && !isPhotoResult &&
+      video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
     isPredicting = true;
-
     try {
       const scores = await predictVideoFrame();
-
-      if (scores && isRunning) {
-        displayScores(scores);
+      if (scores && isRunning && !isPhotoResult) {
+        displayLiveScores(scores);
         statusText.textContent = "リアルタイム判定中";
       }
     } catch (error) {
@@ -250,23 +277,19 @@ async function predictionLoop() {
     }
   }
 
-  // 前の推論が完了してから約0.7秒後に次の推論を開始
-  if (isRunning) {
-    loopTimer = window.setTimeout(predictionLoop, 700);
-  }
+  if (isRunning) loopTimer = window.setTimeout(predictionLoop, 700);
 }
 
 async function startCamera() {
   if (!session || isRunning) return;
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    statusText.textContent = "カメラを利用できません。HTTPS接続を確認してください。";
+    placeholder.textContent = "この環境ではカメラを利用できません。HTTPS接続を確認してください。";
+    statusText.textContent = "カメラを利用できません。";
     return;
   }
 
-  startButton.disabled = true;
   statusText.textContent = "カメラを起動しています...";
-
   try {
     cameraStream = await navigator.mediaDevices.getUserMedia({
       audio: false,
@@ -286,51 +309,69 @@ async function startCamera() {
     guideLabel.style.display = "block";
 
     isRunning = true;
+    isPhotoResult = false;
     recentScores = [];
     resultArea.style.display = "block";
     predictionText.textContent = "判定中...";
     scoresArea.innerHTML = "";
-
-    stopButton.disabled = false;
     statusText.textContent = "リアルタイム判定を開始します...";
     predictionLoop();
   } catch (error) {
     console.error("カメラ起動エラー:", error);
+    placeholder.innerHTML = "カメラを起動できません。<br>ブラウザのカメラ使用許可を確認してください。";
     statusText.textContent = "カメラを起動できません。カメラの使用許可を確認してください。";
-    stopCamera();
+    if (cameraStream) {
+      cameraStream.getTracks().forEach(track => track.stop());
+      cameraStream = null;
+    }
   }
 }
 
-function stopCamera() {
-  isRunning = false;
+async function predictSelectedPhoto(file) {
+  if (!session || !file) return;
 
-  if (loopTimer !== null) {
-    clearTimeout(loopTimer);
-    loopTimer = null;
+  isPhotoResult = true;
+  photoButton.disabled = true;
+  statusText.textContent = "選択した写真を判定しています...";
+
+  try {
+    const imageBitmap = await createImageBitmap(file);
+    const input = imageToInput(imageBitmap, imageBitmap.width, imageBitmap.height);
+    imageBitmap.close();
+
+    // 写真の判定では、リアルタイム判定の平均値を混ぜずに表示
+    const scores = await runPrediction(input);
+    recentScores = [];
+    resultHeading.textContent = "選択した写真の判定結果";
+    renderScores(scores);
+    resultArea.style.display = "block";
+    statusText.textContent = "写真の判定が完了しました。リアルタイム判定を再開するには、写真を選び直すかページを再読み込みしてください。";
+  } catch (error) {
+    console.error("写真判定エラー:", error);
+    statusText.textContent = "写真を判定できませんでした。別の画像を選択してください。";
+    isPhotoResult = false;
+  } finally {
+    photoButton.disabled = false;
+    photoInput.value = "";
   }
+}
 
+photoButton.addEventListener("click", () => photoInput.click());
+photoInput.addEventListener("change", event => {
+  const file = event.target.files && event.target.files[0];
+  if (file) predictSelectedPhoto(file);
+});
+
+window.addEventListener("pagehide", () => {
+  isRunning = false;
+  if (loopTimer !== null) clearTimeout(loopTimer);
   if (cameraStream) {
     cameraStream.getTracks().forEach(track => track.stop());
     cameraStream = null;
   }
+});
 
-  video.pause();
-  video.srcObject = null;
-  video.style.display = "none";
-  placeholder.style.display = "block";
-  guideFrame.style.display = "none";
-  guideLabel.style.display = "none";
-
-  stopButton.disabled = true;
-  startButton.disabled = !session;
-  statusText.textContent = "カメラを停止しました。";
-}
-
-startButton.addEventListener("click", startCamera);
-stopButton.addEventListener("click", stopCamera);
-window.addEventListener("pagehide", stopCamera);
-
-// ONNX Runtimeの読み込み失敗を検出して、画面に原因を表示
+// ONNX Runtimeの読み込み失敗を検出
 if (typeof ort === "undefined") {
   showLoadError("ONNX Runtimeを読み込めません。ort/ort.min.js の場所を確認してください。");
 } else {
