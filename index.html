@@ -108,8 +108,8 @@ async function loadModel() {
     statusText.textContent = "AIモデルを読み込んでいます...";
 
     ort.env.wasm.wasmPaths = {
-      mjs: "./ort/ort-wasm-simd-threaded.mjs",
-      wasm: "./ort/ort-wasm-simd-threaded.wasm"
+      mjs: "https://ruck4444.github.io/yakiniku-ai/ort/ort-wasm-simd-threaded.mjs",
+      wasm: "https://ruck4444.github.io/yakiniku-ai/ort/ort-wasm-simd-threaded.wasm"
     };
     ort.env.wasm.numThreads = 1;
 
