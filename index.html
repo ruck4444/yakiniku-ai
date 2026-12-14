@@ -135,10 +135,13 @@ button {
 }
 
 .version {
+  display: block;
+  width: 100%;
   margin: 2px 0 0;
-  font-size: 9px;
+  font-size: 10px;
   color: #999;
   text-align: right;
+  flex-shrink: 0;
 }
 
 #returnButton {
@@ -268,7 +271,6 @@ button {
 <body>
 <div class="container">
   <h1>YAKINIKU AI</h1>
-  <p class="subtitle">リアルタイム焼き加減判定</p>
 
   <div class="video-frame">
     <video id="cameraVideo" autoplay playsinline muted></video>
@@ -300,13 +302,13 @@ button {
   <div id="scores" class="score-cards"></div>
 </div>
 
-  <p class="note">※判定は肉の見た目に基づく参考情報です。<br>食品の安全性や中心温度を保証するものではありません。</p>
+  <p class="note">判定は肉の見た目に基づく参考情報です。<br>食品の安全性や中心温度を保証するものではありません。</p>
 </div>
 
 
 
 /* バージョン変更はここ */
-  <p class="version">Version 1.0.0</p>
+  <p class="version">Version 1.0.1</p>
 
 
 
