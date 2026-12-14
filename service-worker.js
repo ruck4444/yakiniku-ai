@@ -1,5 +1,5 @@
 
-const CACHE_NAME = "yakiniku-ai-v1.0.2";
+const CACHE_NAME = "yakiniku-ai-v1.0.3";
 const BASE = "/yakiniku-ai/";
 
 const ASSETS = [
